@@ -27,9 +27,17 @@ app.get('/api/search', async (req, res) => {
   if (!q) return res.json({ results: [] });
 
   try {
-    const { data } = await axios.get(`${BASE_URL}/search?q=${encodeURIComponent(q)}`, {
-      headers: HEADERS, timeout: 12000,
+    const searchUrl =
+      `${BASE_URL}/browser?keyword=${encodeURIComponent(q)}` +
+      `&order=relevance%3Adesc&genres=-87264,-87266,-87268,-87265`;
+
+    console.log('[SEARCH]', searchUrl);
+
+    const { data } = await axios.get(searchUrl, {
+      headers: HEADERS,
+      timeout: 12000,
     });
+
     const $ = cheerio.load(data);
     const results = [];
     const seen = new Set();
@@ -42,21 +50,23 @@ app.get('/api/search', async (req, res) => {
 
       const img = $(el).find('img');
       const title = img.attr('alt') || $(el).text().trim();
-      const thumb = img.attr('src') || img.attr('data-src') || img.attr('data-lazy-src') || '';
+      const thumb = img.attr('src') || img.attr('data-src') || '';
 
-      if (title && title.length > 1) {
+      if (title) {
         results.push({
-          title: title.trim().substring(0, 80),
+          title: title.trim(),
           slug,
-          thumbnail: thumb.startsWith('http') ? thumb : (thumb ? BASE_URL + thumb : ''),
+          thumbnail: thumb.startsWith('http') ? thumb : BASE_URL + thumb
         });
       }
     });
 
-    res.json({ results: results.slice(0, 24) });
+    res.json({ results });
   } catch (err) {
-    console.error('[search]', err.message);
-    res.status(500).json({ error: err.message });
+    console.error('[search]', err.response?.status, err.message);
+    res.status(500).json({
+      error: err.message
+    });
   }
 });
 
