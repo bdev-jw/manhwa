@@ -602,43 +602,73 @@ async function translateAllPages(){
 // ── 페이지 번역: 서버에서 base64 받아서 ngrok AI로 직접 전송 ──
 async function translatePage(idx){
   try{
-    // 1) 서버가 이미지를 base64로 변환해서 반환
-    const imgURL=S.pages[idx];
-    const b64res=await fetch(`/api/image?url=${encodeURIComponent(imgURL)}&b64=1`);
-    const {base64, mime}=await b64res.json();
+    const imgURL = S.pages[idx];
+
+    const b64res = await fetch(`/api/image?url=${encodeURIComponent(imgURL)}&b64=1`);
+    const { base64 } = await b64res.json();
+
     if(!base64) return;
 
-    // 2) 브라우저 → ngrok → 로컬 Ollama (직접!)
-    const body={
+    const body = {
       model: S.model,
-      stream: false,
+      messages: [
+        {
+          role: "user",
+          content: `Analyze this comic page image.
+
+Extract every speech bubble / narration box text and translate into Korean.
+
+Return ONLY valid JSON array.
+
+Format:
+[
+  {"x":50,"y":20,"text":"한글 번역"},
+  {"x":30,"y":70,"text":"또 다른 번역"}
+]
+
+Rules:
+- x,y = center position percentage (0-100)
+- No markdown
+- No explanation
+- If no text: []`
+        }
+      ],
       images: [base64],
-      options: {temperature:0.2},
-      prompt: `This is a comic page. Extract ALL speech bubble text and captions, translate them to Korean.
-Reply ONLY with a JSON array, nothing else:
-[{"x":50,"y":20,"text":"한글번역"},...]
-- x,y: position in image as percentage (0-100)
-- text: Korean translation
-- If no text found: []`,
+      stream: false,
+      options: {
+        temperature: 0.2
+      }
     };
 
-    const res=await fetch(`${S.ngrokURL}/api/generate`,{
+    const res = await fetch(`${S.ngrokURL}/api/chat`,{
       method:'POST',
       headers:{
         'Content-Type':'application/json',
-        'ngrok-skip-browser-warning':'1',
+        'ngrok-skip-browser-warning':'1'
       },
       body:JSON.stringify(body),
-      signal:AbortSignal.timeout(90000),
+      signal:AbortSignal.timeout(90000)
     });
 
-    const data=await res.json();
-    const raw=data.response||'';
-    const match=raw.match(/\[[\s\S]*?\]/);
+    if(!res.ok){
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+
+    const raw = data.message?.content || '';
+
+    console.log('[AI raw]', raw);
+
+    const match = raw.match(/\[[\s\S]*\]/);
+
     if(match){
-      const bubbles=JSON.parse(match[0]);
+      const bubbles = JSON.parse(match[0]);
       S.cache[idx]=bubbles;
-      if(S.tlOn) applyBubbles(idx);
+
+      if(S.tlOn){
+        applyBubbles(idx);
+      }
     }
   }catch(e){
     console.warn(`[translate] page ${idx}:`, e.message);
